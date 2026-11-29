@@ -23,6 +23,8 @@ from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
 S3, BA = ICI / "strategie3", ICI / "bot-agents"
+DK = ICI / "desk-agents"      # clone léger de desk-agents, UNIQUEMENT pour publier la branche « bots » (page téléphone)
+PUB_BOTS_S = 120
 DUREE = float(os.environ.get("DUREE_S", 5 * 3600 + 40 * 60))
 PAS = 60
 POUSSE_S3, POUSSE_BA = 1800, 600
@@ -78,6 +80,51 @@ def chemins_s3() -> list[str]:
     if (S3 / "etat" / "fiches_s3.json").exists():
         c.append("etat/fiches_s3.json")
     return c
+
+
+def publier_bots() -> str:
+    """Page téléphone SANS PC (2026-11-29) : copie les fichiers d'état utiles dans la branche « bots » du dépôt desk-agents (un commit
+    orphelin écrasé à chaque fois, comme la branche « live » du desk) ; le relais Cloudflare la lit déjà avec son jeton en lecture
+    seule sur desk-agents. Ne touche NI main NI le desk. Sources : etat/etat.json de bot-agents, etat/fiches_s3.json de strategie3
+    (s'il existe), un meta.json. Si une source est illisible, rien n'est publié (l'ancienne version reste). Ne lève JAMAIS : la boucle prime.
+    Commandes git de bas niveau (index temporaire) : le clone et ses branches ne bougent pas."""
+    try:
+        if not (DK / ".git").exists():
+            return "bots : clone absent"
+        if not etat_sain(BA):
+            return "bots : état bot-agents illisible"
+        fichiers = {"bot_agents_etat.json": BA / "etat" / "etat.json"}
+        f3 = S3 / "etat" / "fiches_s3.json"
+        if f3.exists():
+            json.loads(f3.read_text(encoding="utf-8"))
+            fichiers["strategie3_fiches.json"] = f3
+        try:
+            pause = "\nPAUSE = True" in (BA / "agents" / "georges.py").read_text(encoding="utf-8")
+        except OSError:
+            pause = None
+        meta = DK / ".git" / "bots_meta.json"
+        meta.write_text(json.dumps({"genere_ms": int(time.time() * 1000), "georges_pause": pause}), encoding="utf-8")
+        fichiers["meta.json"] = meta
+        idx = DK / ".git" / "index_bots"
+        idx.unlink(missing_ok=True)
+        ident = {"GIT_AUTHOR_NAME": "bots-continu", "GIT_AUTHOR_EMAIL": "bots-continu@users.noreply.github.com",
+                 "GIT_COMMITTER_NAME": "bots-continu", "GIT_COMMITTER_EMAIL": "bots-continu@users.noreply.github.com"}
+        env = {**os.environ, **ident, "GIT_INDEX_FILE": str(idx)}
+
+        def g(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "-C", str(DK), *args], capture_output=True, text=True, timeout=120, env=env)
+
+        for nom, src in fichiers.items():
+            sha = g("hash-object", "-w", str(src)).stdout.strip()
+            if len(sha) != 40 or g("update-index", "--add", "--cacheinfo", f"100644,{sha},{nom}").returncode != 0:
+                return "bots : préparation en échec"
+        arbre = g("write-tree").stdout.strip()
+        commit = g("commit-tree", arbre, "-m", f"bots : {horodatage()}").stdout.strip() if len(arbre) == 40 else ""
+        if len(commit) != 40:
+            return "bots : commit en échec"
+        return "bots ok" if g("push", "-q", "--force", "origin", f"{commit}:refs/heads/bots").returncode == 0 else "bots : poussée refusée"
+    except Exception as e:                               # noqa: BLE001 — jamais de panne de la boucle pour une publication
+        return f"bots : erreur {type(e).__name__}"
 
 
 def horodatage() -> str:
@@ -184,7 +231,7 @@ def veille_tour() -> str:
 
 def main() -> int:
     fin = time.time() + DUREE
-    pousse = {"s3": time.time(), "ba": time.time()}
+    pousse = {"s3": time.time(), "ba": time.time(), "bots": 0}
     ordres_vus, n = None, 0
     while time.time() < fin:
         t0 = time.time()
@@ -218,10 +265,15 @@ def main() -> int:
             if consigne or time.time() - pousse["ba"] > POUSSE_BA:
                 ba += " · " + pousser(BA, f"suivi : {horodatage()}" + (" · CONSIGNE" if consigne else ""), ["etat"])
                 pousse["ba"] = time.time()
+        if time.time() - pousse["bots"] >= PUB_BOTS_S:       # page téléphone : fichiers d'état copiés dans desk-agents@bots (jamais bloquant)
+            pousse["bots"] = time.time()
+            pb = publier_bots()
+        else:
+            pb = "bots -"
         vt = veille_tour()
         if vt.startswith("veille ok"):
             pousse["ba"] = 0               # un cycle vient de finir : on pousse ses consignes au prochain tour
-        print(f"{horodatage()} · tour {n} · S3 {'erreur' if 'erreur' in r else 'ok'} ({etat}) · comité {ba} · {vt}",
+        print(f"{horodatage()} · tour {n} · S3 {'erreur' if 'erreur' in r else 'ok'} ({etat}) · comité {ba} · {pb} · {vt}",
               flush=True)
         time.sleep(max(1.0, PAS - (time.time() - t0)))
     # fin de tâche : laisser finir le cycle de veille en cours, puis tout pousser avant de passer la main

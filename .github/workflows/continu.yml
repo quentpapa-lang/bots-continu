@@ -42,6 +42,13 @@ jobs:
           repository: quentpapa-lang/bot-agents
           ssh-key: ${{ secrets.CLE_BOT_AGENTS }}
           path: bot-agents
+      - uses: actions/checkout@v4
+        continue-on-error: true          # la publication « bots » (page téléphone) ne doit jamais empêcher la boucle de démarrer
+        with:
+          repository: quentpapa-lang/desk-agents
+          ssh-key: ${{ secrets.CLE_DESK_AGENTS }}
+          path: desk-agents
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
