@@ -70,6 +70,16 @@ def pousser(depot: Path, message: str, chemins: list[str]) -> str:
     return "ÉCHEC"
 
 
+def chemins_s3() -> list[str]:
+    """Fichiers d'état de Stratégie 3.0 à pousser : la base, le plan de Zoé et, s'il existe, l'export JSON des fiches
+    (etat/fiches_s3.json, écrit par strategie3/src/fiches_export.py : page téléphone sans PC). Un chemin absent fait échouer
+    `git add` en bloc (exit 128, rien n'est ajouté, pas même la base) : on ne l'ajoute donc que présent. Ajouté le 2026-11-29."""
+    c = ["etat/state.sqlite", "etat/plan_zoe.json"]
+    if (S3 / "etat" / "fiches_s3.json").exists():
+        c.append("etat/fiches_s3.json")
+    return c
+
+
 def horodatage() -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.gmtime()) + " UTC"
 
@@ -188,7 +198,7 @@ def main() -> int:
         bouge = plan_neuf or r.get("consignes", 0) > 0 or (ordres_vus is not None and r.get("ordres") != ordres_vus)
         ordres_vus = r.get("ordres", ordres_vus)
         if bouge or time.time() - pousse["s3"] > POUSSE_S3:
-            etat = pousser(S3, f"état : {horodatage()}", ["etat/state.sqlite", "etat/plan_zoe.json"])
+            etat = pousser(S3, f"état : {horodatage()}", chemins_s3())
             pousse["s3"] = time.time()
         else:
             etat = "local"
@@ -220,7 +230,7 @@ def main() -> int:
             veille["proc"].wait(timeout=240)
         except Exception:
             veille["proc"].kill()
-    pousser(S3, f"état : {horodatage()}", ["etat/state.sqlite", "etat/plan_zoe.json"])
+    pousser(S3, f"état : {horodatage()}", chemins_s3())
     if not verrou_comite():
         pousser(BA, f"suivi : {horodatage()}", ["etat"])
     print("fin de la tâche, la suivante prend le relais", flush=True)

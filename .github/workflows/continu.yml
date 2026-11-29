@@ -25,7 +25,12 @@ jobs:
       - name: relais (tâche suivante en attente)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run continu.yml -R ${{ github.repository }} --ref main || echo "relais refusé"
+        # « enable » à chaque tâche (comme desk.yml) : GitHub coupe les workflows planifiés d'un dépôt public après 60 jours
+        # sans commit (dernier commit ici : 2026-11-22, donc coupure vers le 2027-01-21) et refuse alors le relais ;
+        # réactiver remet le compteur à zéro, sans commit factice. Ajouté le 2026-11-29 (accord de Quentin).
+        run: |
+          gh workflow enable continu.yml -R ${{ github.repository }} || echo "réactivation refusée"
+          gh workflow run continu.yml -R ${{ github.repository }} --ref main || echo "relais refusé"
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
