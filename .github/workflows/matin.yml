@@ -22,6 +22,10 @@ on:
         description: "Envoi réel immédiat (si essai décoché) : ignore la fenêtre, le marqueur et l'attente de 7 h 30"
         type: boolean
         default: false
+      sans_gemini:
+        description: "Essai du relais Groq : Gemini retiré pour cette exécution (les news sont notées par le relais)"
+        type: boolean
+        default: false
 
 concurrency:
   group: matin
@@ -67,7 +71,7 @@ jobs:
         working-directory: bot-agents
         env:
           MATIN_ARGS: ${{ github.event_name == 'workflow_dispatch' && (inputs.essai && '--essai' || (inputs.maintenant && '--forcer --pas-d-attente' || '')) || '' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ !inputs.sans_gemini && secrets.GEMINI_API_KEY || '' }}
           SECOURS_API_KEY: ${{ secrets.SECOURS_API_KEY }}
           SECOURS_BASE_URL: ${{ secrets.SECOURS_BASE_URL }}
           SECOURS_MODELE: ${{ secrets.SECOURS_MODELE }}
