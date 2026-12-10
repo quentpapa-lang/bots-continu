@@ -15,9 +15,15 @@ if [ "${#CLE}" -lt 20 ]; then
 fi
 case "$CLE" in
   gsk_*) ;;
-  *) echo "Le presse-papiers ne contient pas une clé Groq (elle commence par gsk_) : rien n'est envoyé ni installé."
-     echo "Ordre : écris la commande sans appuyer sur Entrée, copie la clé dans Groq, puis Entrée."; exit 1 ;;
-esac                      # 10/12 : la commande copiée avait remplacé la clé ; on n'envoie plus rien d'autre à Groq
+  *) # 10/12 : deux fois, la commande copiée depuis la conversation avait remplacé la clé. Repli : fenêtre Windows
+     # de saisie masquée (Get-Credential), la clé se colle dans « Mot de passe » ; rien ne s'affiche.
+     echo "Pas de clé Groq dans le presse-papiers : une fenêtre Windows s'ouvre, colle la clé dans « Mot de passe »."
+     CLE="$(powershell.exe -NoProfile -Command '$c = Get-Credential -UserName groq -Message "Colle ta clé Groq (gsk_...) dans Mot de passe, puis OK"; if ($c) { $c.GetNetworkCredential().Password }' | tr -d '\r\n ')" || CLE="" ;;
+esac
+case "$CLE" in
+  gsk_*) ;;
+  *) echo "Aucune clé Groq reçue (elle commence par gsk_) : rien n'est envoyé ni installé."; exit 1 ;;
+esac
 
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
