@@ -46,4 +46,5 @@ gh secret set SECOURS_BASE_URL -R "$REPO" -b "$BASE"
 gh secret set SECOURS_MODELE -R "$REPO" -b "$MODELE"
 printf ' ' | clip.exe                                            # vide le presse-papiers
 echo
-echo "OK — relais installé dans $REPO. Il sera lu au prochain démarrage de la boucle continue (les secrets sont lus au lancement d'une tâche)."
+echo "OK — relais installé dans $REPO. GitHub fige les secrets à la CRÉATION d'une exécution : seules les exécutions créées"
+echo "à partir de maintenant le verront (gh workflow run continu.yml --ref main en dépose une, en attente)."
