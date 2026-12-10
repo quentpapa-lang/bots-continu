@@ -13,7 +13,11 @@ CLE="$(powershell.exe -NoProfile -Command Get-Clipboard | tr -d '\r\n ')"
 if [ "${#CLE}" -lt 20 ]; then
   echo "Presse-papiers vide ou trop court : copie d'abord la clé Groq, puis relance."; exit 1
 fi
-case "$CLE" in gsk_*) ;; *) echo "Attention : la clé ne commence pas par gsk_ (format Groq habituel), test quand même." ;; esac
+case "$CLE" in
+  gsk_*) ;;
+  *) echo "Le presse-papiers ne contient pas une clé Groq (elle commence par gsk_) : rien n'est envoyé ni installé."
+     echo "Ordre : écris la commande sans appuyer sur Entrée, copie la clé dans Groq, puis Entrée."; exit 1 ;;
+esac                      # 10/12 : la commande copiée avait remplacé la clé ; on n'envoie plus rien d'autre à Groq
 
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
