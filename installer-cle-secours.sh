@@ -9,10 +9,7 @@ REPO=quentpapa-lang/bots-continu
 BASE=https://api.groq.com/openai/v1
 MODELE=openai/gpt-oss-120b
 
-CLE="$(powershell.exe -NoProfile -Command Get-Clipboard | tr -d '\r\n ')"
-if [ "${#CLE}" -lt 20 ]; then
-  echo "Presse-papiers vide ou trop court : copie d'abord la clé Groq, puis relance."; exit 1
-fi
+CLE="$(powershell.exe -NoProfile -Command Get-Clipboard | tr -d '\r\n ')" || CLE=""
 case "$CLE" in
   gsk_*) ;;
   *) # 10/12 : deux fois, la commande copiée depuis la conversation avait remplacé la clé. Repli : fenêtre Windows
