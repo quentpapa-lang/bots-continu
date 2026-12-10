@@ -1,0 +1,90 @@
+# Mail du matin de Quentin (2026-12-10) : 7 h 30 heure de Paris, été comme hiver.
+# GitHub retarde ou saute des passages planifiés : plusieurs déclencheurs. Le premier qui tombe dans la fenêtre 06:40-11:00
+# (heure de Paris) prépare le mail, attend 7 h 30 et l'envoie ; les suivants lisent le marqueur du jour et s'arrêtent en
+# quelques secondes. Le code est dans bot-agents (privé), dossier matin/. Séparé de continu.yml et desk.yml : groupe de
+# concurrence propre, ne touche ni la boucle ni le desk. Ce dépôt est PUBLIC : le journal n'affiche que des compteurs.
+name: matin
+
+on:
+  schedule:
+    - cron: "40 4 * * *"    # 06:40 Paris l'été
+    - cron: "45 5 * * *"    # 06:45 l'hiver · 07:45 l'été (rattrapage)
+    - cron: "15 6 * * *"    # 07:15 l'hiver (rattrapage) · 08:15 l'été
+    - cron: "55 6 * * *"    # 07:55 l'hiver (rattrapage)
+    - cron: "40 7 * * *"    # 08:40 l'hiver · 09:40 l'été (dernier rattrapage)
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : construire le mail et l'archiver dans bot-agents/etat/matin/essais/, sans l'envoyer"
+        type: boolean
+        default: true
+      maintenant:
+        description: "Envoi réel immédiat (si essai décoché) : ignore la fenêtre, le marqueur et l'attente de 7 h 30"
+        type: boolean
+        default: false
+
+concurrency:
+  group: matin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write          # « gh workflow enable » : compteur GitHub des 60 jours sans commit (dépôt public)
+
+jobs:
+  matin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: garder le déclencheur actif
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable matin.yml -R ${{ github.repository }} || echo "réactivation refusée"
+      - uses: actions/checkout@v4
+        with:
+          repository: quentpapa-lang/bot-agents
+          ssh-key: ${{ secrets.CLE_BOT_AGENTS }}
+          path: bot-agents
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: quentpapa-lang/strategie3
+          ssh-key: ${{ secrets.CLE_STRATEGIE3 }}
+          path: strategie3
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: quentpapa-lang/desk-agents
+          ssh-key: ${{ secrets.CLE_DESK_AGENTS }}
+          path: desk-agents
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: tests du mail
+        working-directory: bot-agents
+        run: python -m unittest tests.test_matin
+      - name: mail du matin
+        working-directory: bot-agents
+        env:
+          MATIN_ARGS: ${{ github.event_name == 'workflow_dispatch' && (inputs.essai && '--essai' || (inputs.maintenant && '--forcer --pas-d-attente' || '')) || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SECOURS_API_KEY: ${{ secrets.SECOURS_API_KEY }}
+          SECOURS_BASE_URL: ${{ secrets.SECOURS_BASE_URL }}
+          SECOURS_MODELE: ${{ secrets.SECOURS_MODELE }}
+          MATIN_SMTP_UTILISATEUR: ${{ secrets.MATIN_SMTP_UTILISATEUR }}
+          MATIN_SMTP_MOT_DE_PASSE: ${{ secrets.MATIN_SMTP_MOT_DE_PASSE }}
+          MATIN_DESTINATAIRE: ${{ secrets.MATIN_DESTINATAIRE }}
+          MATIN_AGENDAS: ${{ secrets.MATIN_AGENDAS }}
+        run: python -m matin --s3 ../strategie3 --desk ../desk-agents $MATIN_ARGS
+      - name: archive dans bot-agents
+        if: always()
+        working-directory: bot-agents
+        run: |
+          [ -d etat/matin ] || exit 0
+          git config user.name "bots-continu"
+          git config user.email "bots-continu@users.noreply.github.com"
+          git add etat/matin
+          git diff --cached --quiet && exit 0
+          git commit -q -m "matin : $(TZ=Europe/Paris date +%F)"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && { echo "archive poussée"; exit 0; }; sleep 7; done
+          echo "archive non poussée"; exit 1
