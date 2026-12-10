@@ -12,10 +12,11 @@ MODELE=openai/gpt-oss-120b
 CLE="$(powershell.exe -NoProfile -Command Get-Clipboard | tr -d '\r\n ')" || CLE=""
 case "$CLE" in
   gsk_*) ;;
-  *) # 10/12 : deux fois, la commande copiée depuis la conversation avait remplacé la clé. Repli : fenêtre Windows
-     # de saisie masquée (Get-Credential), la clé se colle dans « Mot de passe » ; rien ne s'affiche.
-     echo "Pas de clé Groq dans le presse-papiers : une fenêtre Windows s'ouvre, colle la clé dans « Mot de passe »."
-     CLE="$(powershell.exe -NoProfile -Command '$c = Get-Credential -UserName groq -Message "Colle ta clé Groq (gsk_...) dans Mot de passe, puis OK"; if ($c) { $c.GetNetworkCredential().Password }' | tr -d '\r\n ')" || CLE="" ;;
+  *) # 10/12 : deux fois, la commande copiée depuis la conversation avait remplacé la clé ; Get-Credential n'a rien
+     # rendu depuis ce contexte. Repli : fenêtre au premier plan (saisir-cle.ps1), champ masqué ; rien ne s'affiche.
+     echo "Pas de clé Groq dans le presse-papiers : une fenêtre « Cle Groq » s'ouvre au premier plan, colle la clé puis Installer."
+     PS1="$(cygpath -w "$(dirname "$0")/saisir-cle.ps1")"
+     CLE="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PS1" | tr -d '\r\n ')" || CLE="" ;;
 esac
 case "$CLE" in
   gsk_*) ;;
