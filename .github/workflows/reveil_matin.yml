@@ -1,0 +1,71 @@
+# Réveil du mail du matin (2026-12-12). GitHub a livré les 5 passages planifiés de matin.yml du 11/12 avec ~17 h de
+# retard (21:25-00:49 UTC, tous hors fenêtre) : aucun mail le 12 au matin. Ce réveil ne compte plus sur l'horloge de
+# GitHub : une tâche dort jusqu'à 06:50 heure de Paris (au plus 5 h 30 d'affilée), lance matin.yml en mode normal, puis
+# passe le relais à la suivante (comme continu.yml et desk.yml). matin.yml garde fenêtre, marqueur du jour et attente
+# de 7 h 30 : un lancement en trop ne renvoie jamais le mail. Groupe de concurrence propre : une seule chaîne à la fois.
+# Arrêter la chaîne : annuler la tâche en cours (le relais ne part pas d'une tâche annulée). Dépôt public : minutes
+# gratuites ; le journal n'affiche que des heures.
+name: reveil-matin
+
+on:
+  schedule:
+    - cron: "7 */6 * * *"   # relance la chaîne si elle s'est cassée ; pendant qu'elle tourne, le relais remplace ce passage
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : affiche le calcul, 1 min d'attente, lance matin.yml en essai (rien envoyé), pas de relais"
+        type: boolean
+        default: false
+      relais:
+        description: "Lancé par le relais : pas de rattrapage immédiat dans la fenêtre"
+        type: boolean
+        default: false
+
+concurrency:
+  group: reveil-matin
+  cancel-in-progress: false
+
+permissions:
+  actions: write          # lancer matin.yml, passer le relais, « gh workflow enable » (règle des 60 jours)
+
+jobs:
+  reveil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPOT: ${{ github.repository }}
+    steps:
+      - name: garder les déclencheurs actifs
+        run: |
+          gh workflow enable reveil_matin.yml -R "$DEPOT" || echo "réactivation refusée"
+          gh workflow enable matin.yml -R "$DEPOT" || echo "réactivation refusée"
+      - name: dormir jusqu'à 06:50 heure de Paris, lancer le mail
+        env:
+          ESSAI: ${{ inputs.essai && 'oui' || '' }}
+          RELAIS: ${{ inputs.relais && 'oui' || '' }}
+        run: |
+          paris() { TZ=Europe/Paris date "$@"; }
+          lancer() {
+            gh workflow run matin.yml -R "$DEPOT" --ref main -f essai="$1" -f maintenant=false \
+              && echo "matin.yml lancé à $(paris +%H:%M) heure de Paris (essai=$1)" || echo "lancement de matin.yml refusé"
+          }
+          MAX=$((330 * 60))
+          h=$((10#$(paris +%H%M)))
+          # Chaîne relancée pendant la fenêtre (cassée la nuit) : rattraper tout de suite. Déjà envoyé : matin s'arrête seul.
+          if [ -z "$ESSAI" ] && [ -z "$RELAIS" ] && [ "$h" -ge 640 ] && [ "$h" -le 1050 ]; then lancer false; fi
+          cible=$(paris -d "today 06:50" +%s)
+          [ "$(date +%s)" -lt "$cible" ] || cible=$(paris -d "tomorrow 06:50" +%s)
+          reste=$(( cible - $(date +%s) ))
+          echo "il est $(paris '+%F %H:%M %Z') ; prochain réveil $(paris -d "@$cible" '+%F %H:%M %Z'), dans $((reste / 60)) min"
+          if [ -n "$ESSAI" ]; then sleep 60; lancer true; exit 0; fi
+          if [ "$reste" -le "$MAX" ]; then
+            sleep "$reste"
+            lancer false
+          else
+            echo "trop loin : $((MAX / 60)) min de sommeil puis relais"
+            sleep "$MAX"
+          fi
+      - name: relais
+        if: ${{ !cancelled() && !inputs.essai }}
+        run: gh workflow run reveil_matin.yml -R "$DEPOT" --ref main -f relais=true || echo "relais refusé"
